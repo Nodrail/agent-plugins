@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-// src/hooks.ts
+// src/client/hooks.ts
 import { homedir as homedir4 } from "node:os";
 
-// ../policy-engine/src/secrets.ts
+// src/secrets.ts
 var SECRET_PLACES = [
   ".env",
   ".envrc",
@@ -133,7 +133,7 @@ function globCouldReachSecret(glob) {
   ) : !0;
 }
 
-// ../policy-engine/src/commands.ts
+// src/commands.ts
 var rtkPrograms = new Set(
   `git gh glab aws psql pnpm docker kubectl oc curl wget cargo go deno bun bunx
    npx dotnet tsc jest vitest playwright prisma prettier ruff mypy pytest rspec
@@ -329,7 +329,7 @@ function classifyCommand(line) {
   return parts && programWords(text).some(makesLink) ? { operation: "command.compound", text } : parts ? { operation: "command.compound", text, parts } : judgeSimple(text);
 }
 
-// ../policy-engine/src/protocol.ts
+// src/protocol.ts
 import { createHash } from "node:crypto";
 
 // ../../node_modules/.pnpm/canonicalize@5.1.0/node_modules/canonicalize/lib/canonicalize.js
@@ -440,7 +440,7 @@ function canonicalize(object) {
   return result;
 }
 
-// ../policy-engine/src/json.ts
+// src/json.ts
 function isPlainJson(value) {
   return isPlainJsonValue(value, /* @__PURE__ */ new WeakSet());
 }
@@ -456,7 +456,7 @@ function isPlainJsonValue(value, ancestors) {
   return ancestors.delete(value), valid;
 }
 
-// ../policy-engine/src/protocol.ts
+// src/protocol.ts
 var SCHEMA_VERSION = 1, CANONICALIZER_VERSION = 1;
 var sha256 = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 function fingerprint(value) {
@@ -482,15 +482,15 @@ var actionDigest = (actionId, digest) => sha256(`nodrail:action:v1
 ${actionId}
 ${digest}`);
 
-// ../policy-engine/src/names.ts
+// src/names.ts
 function agentName(text) {
   return text.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+/, "").slice(0, 63) || "unnamed";
 }
 
-// ../policy-engine/src/text.ts
+// src/text.ts
 var nonEmptyText = (value) => typeof value == "string" && value ? value : null;
 
-// ../policy-engine/src/codex-actions.ts
+// src/codex-actions.ts
 function codexSubagentCall(input) {
   let name = agentName(nonEmptyText(input.agent_type) ?? "default");
   return {
@@ -526,7 +526,7 @@ var CODEX_COLLABORATION = [
   ])
 ];
 
-// ../policy-engine/src/redact.ts
+// src/redact.ts
 var REDACTED = "[redacted]", sensitiveWord = /token|secret|passw(?:or)?d|pwd|api[_-]?key|[_-]keys?$|credential|authorization/i, secretValue = `"(?![^"]*[$\`])[^"]*"|'[^']*'|(?![^\\s&;|]*[$\`])[^\\s&;|]+`, secretPatterns = [
   // A whole header value, whatever scheme it uses.
   [
@@ -603,7 +603,7 @@ function redactJson(value) {
   ) : value;
 }
 
-// ../policy-engine/src/paths.ts
+// src/paths.ts
 import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import native, {
@@ -687,7 +687,7 @@ function containsHome(path) {
   return isWithin(home, path);
 }
 
-// ../policy-engine/src/control-plane-origin.ts
+// src/control-plane-origin.ts
 var loopback = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 function canonicalOrigin(value) {
   let url;
@@ -708,7 +708,7 @@ function canonicalOrigin(value) {
   return url.origin;
 }
 
-// ../policy-engine/src/actions.ts
+// src/actions.ts
 var MAX_RESOURCE = 512, MAX_COMMAND_ID = MAX_RESOURCE - 42, clip = (value, max) => value.length <= max ? value : `${value.slice(0, max)}\u2026 [shortened]`;
 function commandAction(shape, original, extra) {
   let visible = bounded(shape.text), shown = redactCommand(visible), hidden = shown !== visible, shortened = shape.text.length > MAX_COMMAND_ID, operation = shape.operation;
@@ -988,12 +988,12 @@ function deny(reason) {
 }
 
 // package.json
-var version = "0.9.2";
+var version = "0.10.0";
 
-// src/version.ts
+// src/client/version.ts
 var PACKAGE_VERSION = version;
 
-// ../policy-engine/src/receipt-block.ts
+// src/receipt-block.ts
 var openings = {
   "nodrail-receipt": /(?:^|\n)(`{3,}|~{3,})[ \t]*nodrail-receipt[ \t]*\n/g,
   "nodrail-brief": /(?:^|\n)(`{3,}|~{3,})[ \t]*nodrail-brief[ \t]*\n/g
@@ -1031,7 +1031,7 @@ function receiptBlock(message) {
   return readReceiptBlock(message)?.text ?? null;
 }
 
-// ../policy-engine/src/shapes/receipt-header.ts
+// src/shapes/receipt-header.ts
 var SCAN = 16 * 1024, ENTRY = /^([a-z][a-z0-9_-]*):/, LINE_BREAK = /[\r\n\u2028\u2029]/;
 function readEntry(line) {
   let content = line.trimStart().replace(BULLET_MARK, ""), head = ENTRY.exec(content);
@@ -1113,7 +1113,7 @@ function readHeaderBlock(message, match, max = 8192) {
   return null;
 }
 
-// ../policy-engine/src/hook-caller.ts
+// src/hook-caller.ts
 function callerCandidate(event) {
   let name = [event.agent_type, event.agent_name, event.session_agent].find(
     (value) => typeof value == "string" && value.trim().length > 0
@@ -1125,7 +1125,7 @@ function resolveHookCaller(event, host, resolved) {
   return { agent, step: id ? { id, agent } : void 0 };
 }
 
-// ../policy-engine/src/run-key.ts
+// src/run-key.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -1212,7 +1212,7 @@ function runKey(cwd, sessionId, env = process.env, { pin = !0 } = {}) {
   );
 }
 
-// ../policy-engine/src/applied-hook.ts
+// src/applied-hook.ts
 import { createHash as createHash3, randomUUID } from "node:crypto";
 import {
   lstatSync as lstatSync2,
@@ -1300,14 +1300,14 @@ function deferToAppliedHook(home, root, cwd, session) {
   }
 }
 
-// ../policy-engine/src/hook-runs.ts
+// src/hook-runs.ts
 var HANDBACK_TOOL = "SubagentHandback";
 function receiptText(message, agent) {
   let fenced = receiptBlock(message);
   return fenced !== null ? fenced : readHeaderBlock(message, headerNaming(agent))?.text ?? null;
 }
 
-// src/blocked-text.ts
+// src/client/blocked-text.ts
 var why = {
   gate: " A gate in your rules holds it until the steps it waits for, such as QA or review, have finished with an accepted verdict after the last change. Run those steps, then try again.",
   budget: " A budget in your rules for this run or step is used up.",
@@ -1341,7 +1341,7 @@ function blockedText(decision) {
   }
 }
 
-// src/connection.ts
+// src/client/connection.ts
 import { readFileSync as readFileSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join4 } from "node:path";
@@ -1383,10 +1383,10 @@ function resolveConnection(env) {
   return unpaired;
 }
 
-// src/setup.ts
+// src/client/setup.ts
 var localReadTools = ["Read", "Glob", "Grep"], localReadMatcher = `^(${localReadTools.join("|")})$`;
 
-// ../policy-engine/src/revision.ts
+// src/revision.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
 var TOTAL_MS = 5e3, MAX_OUTPUT = 32 * 1024 * 1024, MAX_UNTRACKED = 2e3;
@@ -1436,7 +1436,7 @@ function digestOf(parts) {
   return `sha256:${hash2.digest("hex")}`;
 }
 
-// src/subject.ts
+// src/client/subject.ts
 var REVISION = /^sha256:[0-9a-f]{64}$/;
 function readSubject(reader2) {
   if (!reader2) return null;
@@ -1461,7 +1461,7 @@ function checkMeasured(measured) {
   return checked;
 }
 
-// src/hook-contracts.ts
+// src/client/hook-contracts.ts
 import { existsSync, readFileSync as readFileSync4 } from "node:fs";
 import { dirname as dirname2, join as join5, resolve as resolve3 } from "node:path";
 var CONTRACTS_FILE = ".nodrail/contracts.json", MAX_BYTES = 1024 * 1024, MAX_DEPTH2 = 32, loadChecker = () => import(import.meta.url.endsWith(".ts") ? "./contract-fields.ts" : "./nodrail-hook-contracts.mjs"), findContractsFile = (cwd, env) => findProjectFile(cwd, env, CONTRACTS_FILE);
@@ -1527,7 +1527,7 @@ async function hookContractFields(action, input, where, load = loadChecker) {
   return checker.withContractFields(action, input, contracts);
 }
 
-// src/errors.ts
+// src/client/errors.ts
 var Blocked = class extends Error {
   constructor(code, reference = null, reason = null, status = null) {
     super(code);
@@ -1542,7 +1542,7 @@ var Blocked = class extends Error {
   status;
 }, transient = (error) => error instanceof Blocked && (error.code === "UNAVAILABLE" || error.code === "RATE_LIMITED" || error.status !== null && error.status >= 500), alreadyIn = (error) => error instanceof Blocked && (error.status === 409 || error.code === "IDEMPOTENCY_CONFLICT"), refusedNewFields = (error) => error instanceof Blocked && error.code === "INVALID_INPUT", REPORT_RETRY_MS = [200, 800], defaultSleep = (ms) => new Promise((resolve5) => setTimeout(resolve5, ms));
 
-// src/authorize.ts
+// src/client/authorize.ts
 function assertSameCall(status, descriptor) {
   let digest = descriptorDigest(status.installation_id, descriptor);
   if (status.descriptor_digest !== digest || status.action_digest !== actionDigest(status.action_id, digest))
@@ -1576,7 +1576,7 @@ async function authorize(client, descriptor, key, options = {}) {
   }
 }
 
-// src/client.ts
+// src/client/client.ts
 import { randomBytes } from "node:crypto";
 var isRecord2 = (value) => typeof value == "object" && value !== null && !Array.isArray(value), stringFields = (value, names) => names.every((name) => typeof value[name] == "string");
 function asStatus(body) {
@@ -1786,7 +1786,7 @@ var NodrailClient = class {
   }
 };
 
-// src/hooks.ts
+// src/client/hooks.ts
 var HOOK_VERSION = PACKAGE_VERSION, HOOK_DEADLINE_MS = 25e3;
 function clientFrom(env, deps) {
   let { url, credential } = resolveConnection(env);
@@ -2040,7 +2040,7 @@ async function runHook(stdin, env, deps = {}) {
   }
 }
 
-// src/hook-main.ts
+// src/client/hook-main.ts
 var failure = 2, fail = () => {
   process.stderr.write(
     failure ? `Nodrail: the hook failed, so this action is blocked.
