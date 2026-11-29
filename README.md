@@ -4,7 +4,7 @@ The [marketplace](https://github.com/Nodrail/agent-plugins) is generated from
 [Nodrail/nodrail](https://github.com/Nodrail/nodrail). Open issues and pull
 requests in [the Nodrail monorepo](https://github.com/Nodrail/nodrail/issues).
 
-Check supported tool calls against the policy in your Nodrail control plane, self-hosted or Nodrail Cloud, before they run. Each call is allowed or denied at once, with the reason; nothing waits for a person. Your team keeps the agent runtime and provider credentials.
+Connect Claude Code and Codex to Nodrail, the open control plane for AI coding agents. With the plugin installed, every supported tool call is checked against your team's policy in your Nodrail server, self-hosted or Nodrail Cloud, before it runs, and shows up in the team's activity. Each call is allowed or denied at once, with the reason; nothing waits for a person. Your team keeps the agent runtime and provider credentials.
 
 These plugins use a Nodrail workspace credential and send each call to the control plane through its host API. To set up hosts from a repository instead, with the policy decided on the machine, declare them in `nodrail.yaml` and run `nodrail plan` and `nodrail apply` ([`@nodrail/cli`](https://www.npmjs.com/package/@nodrail/cli)). The project workflow supports Claude Code, Codex and GitHub Copilot CLI. For an existing plugin setup, follow the [upgrade to a repository connection](https://nodrail.com/docs/cli#upgrade-to-connect).
 
@@ -79,7 +79,7 @@ allows it, each start is denied.
 For a subagent to report a verdict, end its definition (for example
 `.claude/agents/qa.md`) with an instruction to finish its final message with a
 `nodrail-receipt` block, such as `verdict: pass`, and nothing after it. See
-[Runs, gates and budgets (preview)](https://github.com/Nodrail/nodrail/blob/main/packages/policy-engine/docs/runs.md#receipts).
+[Runs, gates and budgets (preview)](https://github.com/Nodrail/nodrail/blob/main/packages/sdk/docs/runs.md#receipts).
 
 A patch that touches several files, or renames one, is its own operation (tool
 `files`, operation `file.patch`), so a rule for one folder can't let a second
@@ -125,16 +125,16 @@ person.
 ## How it's built
 
 Both plugins run the same file, `hooks/nodrail-hook.mjs`: the hook from
-[`@nodrail/client`](https://github.com/Nodrail/nodrail/tree/main/packages/client),
+[`@nodrail/sdk`](https://github.com/Nodrail/nodrail/tree/main/packages/sdk),
 bundled into one file with no dependencies so nothing else needs installing. Its
 source, tests and changelog live there. `node scripts/check.mjs` checks that the
 manifests agree and that the hook blocks when it isn't configured.
 
-Plugin versions follow the client. See the
+Plugin versions follow the SDK. See the
 [Nodrail releases](https://github.com/Nodrail/nodrail/releases).
 
 Two checks run in CI. One proves the hook is byte for byte the one in
-`@nodrail/client` of the same version on npm. The other, run on demand once
+`@nodrail/sdk` of the same version on npm. The other, run on demand once
 API keys are configured, runs real Claude Code and Codex sessions with the
 plugins installed, on Linux, macOS and Windows, against a mock Nodrail
 (`scripts/real-agents.mjs`), and checks that an allowed command runs, a denied
