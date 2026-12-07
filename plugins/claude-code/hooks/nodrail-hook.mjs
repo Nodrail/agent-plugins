@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 // src/client/hooks.ts
+import { createHash as createHash5 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 
 // src/secrets.ts
@@ -235,7 +236,7 @@ var shellSyntax = /[;&|`$<>(){}\n\r\\]/, unusualWhitespace = /[^\S \t]/, assignm
     pnpm: /^(?:exec|dlx)$/,
     yarn: /^(?:exec|dlx)$/
   })
-), namesASecret = (words) => words.slice(1).some((word) => word.split(/[:=]/).some(fragmentReachesSecret));
+), namesASecret = (words) => words.slice(1).some((word2) => word2.split(/[:=]/).some(fragmentReachesSecret));
 function fragmentReachesSecret(fragment) {
   return fragment.length <= 256 ? globCouldReachSecret(fragment) : fragment.split(/[\\/]/).some(isSecretName);
 }
@@ -250,16 +251,16 @@ function runsAnotherCommand(words) {
   if (program === "git" && args[0]?.startsWith("-") || riskySubcommands.get(program)?.test(args[0] ?? "")) return !0;
   let specific = riskyByProgram.get(program);
   return args.some(
-    (word) => riskyArgument.test(word) || specific?.test(word) === !0
+    (word2) => riskyArgument.test(word2) || specific?.test(word2) === !0
   );
 }
 function splitWords(line, breaks = " 	") {
-  let words = [], word = "", started = !1, quote = null;
+  let words = [], word2 = "", started = !1, quote = null;
   for (let char of line)
-    quote ? char === quote ? quote = null : word += char : char === '"' || char === "'" ? (quote = char, started = !0) : breaks.includes(char) ? (started && words.push(word), word = "", started = !1) : (word += char, started = !0);
-  return quote ? null : (started && words.push(word), words);
+    quote ? char === quote ? quote = null : word2 += char : char === '"' || char === "'" ? (quote = char, started = !0) : breaks.includes(char) ? (started && words.push(word2), word2 = "", started = !1) : (word2 += char, started = !0);
+  return quote ? null : (started && words.push(word2), words);
 }
-var render = (words) => words.map((word) => /^[^\s"']+$/.test(word) ? word : JSON.stringify(word)).join(" "), MAX_CHAIN_PARTS = 20;
+var render = (words) => words.map((word2) => /^[^\s"']+$/.test(word2) ? word2 : JSON.stringify(word2)).join(" "), MAX_CHAIN_PARTS = 20;
 function separatorLength(text, index) {
   let char = text[index] ?? "", doubled = text[index + 1] === char;
   return char === "&" && !doubled || doubled && (char === ";" || char === `
@@ -318,7 +319,7 @@ function programWords(line) {
   });
 }
 var hasOption = (args, letters, long) => args.some(
-  (word) => /^-[^-]/.test(word) && letters.test(word.slice(1)) || long.some((name) => word === name || word.startsWith(`${name}=`))
+  (word2) => /^-[^-]/.test(word2) && letters.test(word2.slice(1)) || long.some((name) => word2 === name || word2.startsWith(`${name}=`))
 );
 function makesLink(words) {
   let program = (words[0] ?? "").split("/").pop() ?? "";
@@ -490,6 +491,9 @@ function agentName(text) {
 // src/text.ts
 var nonEmptyText = (value) => typeof value == "string" && value ? value : null;
 
+// src/codex-namespace.ts
+var CODEX_NAMESPACE = "(?:collaboration|multi_agent_v[0-9]+)?";
+
 // src/codex-actions.ts
 function codexSubagentCall(input) {
   let name = agentName(nonEmptyText(input.agent_type) ?? "default");
@@ -517,23 +521,40 @@ var CODEX_COLLABORATION = [
   "interrupt_agent",
   "close_agent",
   "list_agents"
-], codexDescribers = [
-  ["collaborationspawn_agent", codexSubagentCall],
-  ["spawn_agent", codexSubagentCall],
-  ...CODEX_COLLABORATION.flatMap((name) => [
-    [`collaboration${name}`, (input) => codexCollaborationCall(name, input)],
-    [name, (input) => codexCollaborationCall(name, input)]
-  ])
-];
+], AGENT_TOOL = new RegExp(
+  `^${CODEX_NAMESPACE}(spawn_agent|${CODEX_COLLABORATION.join("|")})$`
+);
+function codexDescriber(name, host) {
+  if (host !== "codex" || name.startsWith("mcp__")) return;
+  let tool = AGENT_TOOL.exec(name)?.[1];
+  if (tool !== void 0)
+    return tool === "spawn_agent" ? codexSubagentCall : (input) => codexCollaborationCall(tool, input);
+}
 
 // src/redact.ts
-var REDACTED = "[redacted]", sensitiveWord = /token|secret|passw(?:or)?d|pwd|api[_-]?key|[_-]keys?$|credential|authorization/i, secretValue = `"(?![^"]*[$\`])[^"]*"|'[^']*'|(?![^\\s&;|]*[$\`])[^\\s&;|]+`, secretPatterns = [
+var REDACTED = "[redacted]", sensitiveWord = /token|secret|passw(?:or)?d|pwd|api[_-]?key|[_-]keys?$|credential|authorization/i, secretValue = `"(?![^"]*[$\`])[^"]*"|'[^']*'|(?![^\\s&;|]*[$\`])[^\\s&;|]+`;
+function basicValue(found, scheme, value) {
+  try {
+    let bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0)), text = new TextDecoder("utf-8", { fatal: !0 }).decode(bytes);
+    if (text.includes(":") && !/[\u0000-\u001f\u007f]/.test(text))
+      return `${scheme} ${REDACTED}`;
+  } catch {
+  }
+  return found;
+}
+var secretPatterns = [
   // A whole header value, whatever scheme it uses.
   [
     /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)(\s*:\s*)[^'"\n]+/gi,
     `$1$2${REDACTED}`
   ],
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
+  [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
+  // Basic credentials: the scheme, in any case, then base64 of
+  // user:password. A word of prose after "basic" isn't that, so a value is
+  // hidden only when it decodes to text holding a colon (see basicValue).
+  // After `Authorization:` the header pattern above has already hidden any
+  // scheme's value.
+  [/\b(basic)[ \t]+([A-Za-z0-9+/=]+)/gi, basicValue],
   [/([?&](?:key|sig|signature|auth|code)=)[^&\s'"]+/gi, `$1${REDACTED}`],
   [/(\s-u\s+)[^\s:]+:\S+/g, `$1${REDACTED}`],
   [/\b(mysql|mysqldump|mariadb)\b([^|;&\n]*\s-p)[^\s]+/g, `$1$2${REDACTED}`],
@@ -556,15 +577,15 @@ var REDACTED = "[redacted]", sensitiveWord = /token|secret|passw(?:or)?d|pwd|api
 ], nameChars = /[A-Za-z0-9_-]+/g, assignmentAt = /=|:\s*/y, spaceAt = /\s+/y, valueAt = new RegExp(`(?:${secretValue})`, "y");
 function redactNamedValues(text) {
   let shown = "", copied = 0;
-  for (let word of text.matchAll(nameChars)) {
-    let start = word.index;
-    if (start < copied || !sensitiveWord.test(word[0])) continue;
-    let at = start + word[0].length;
+  for (let word2 of text.matchAll(nameChars)) {
+    let start = word2.index;
+    if (start < copied || !sensitiveWord.test(word2[0])) continue;
+    let at = start + word2[0].length;
     assignmentAt.lastIndex = at;
     let assignment2 = assignmentAt.exec(text);
     if (assignment2) at += assignment2[0].length;
     else {
-      let isFlag = word[0].startsWith("-") && (start === 0 || /\s/.test(text[start - 1] ?? ""));
+      let isFlag = word2[0].startsWith("-") && (start === 0 || /\s/.test(text[start - 1] ?? ""));
       spaceAt.lastIndex = at;
       let space = isFlag ? spaceAt.exec(text) : null;
       if (!space) continue;
@@ -906,13 +927,12 @@ function skillCall(input) {
     params: { skill: name, input_sha256: fingerprint(input) }
   };
 }
-var whatIsWritten = (input) => input.content, wholeInput = (input) => input, describers = new Map([
+var whatIsWritten = (input) => input.content, wholeInput = (input) => input, describers = /* @__PURE__ */ new Map([
   ["Bash", (input, _cwd, name) => shellCall(name, input)],
   ["Agent", (input) => subagentCall(input)],
   // Claude Code's earlier name for Agent, with the same subagent_type.
   ["Task", (input) => subagentCall(input)],
   ["Skill", (input) => skillCall(input)],
-  ...codexDescribers,
   ["PowerShell", (input, _cwd, name) => shellCall(name, input)],
   [
     "Write",
@@ -968,8 +988,8 @@ var whatIsWritten = (input) => input.content, wholeInput = (input) => input, des
   ["WebFetch", (input) => webFetchCall(input)],
   ["WebSearch", (input) => webSearchCall(input)]
 ]);
-function describeToolCall(name, input, cwd = null) {
-  let describe = describers.get(name), described = describe ? describe(input, cwd, name) : otherToolCall(name, input);
+function describeToolCall(name, input, cwd = null, host) {
+  let describe = describers.get(name) ?? codexDescriber(name, host), described = describe ? describe(input, cwd, name) : otherToolCall(name, input);
   return described && described.resource.id.length <= MAX_RESOURCE ? described : null;
 }
 var allowQuietly = { stdout: "", stderr: "", exitCode: 0 };
@@ -988,13 +1008,18 @@ function deny(reason) {
 }
 
 // package.json
-var version = "0.10.0";
+var version = "0.14.0";
 
 // src/client/version.ts
 var PACKAGE_VERSION = version;
 
 // src/receipt-block.ts
-var openings = {
+var DEFAULT_RECEIPT = {
+  verdict: { holds: "word", role: "verdict" },
+  findings: { holds: "words", role: "findings" },
+  tokens: { holds: "amount", role: "usage" },
+  usd: { holds: "amount", role: "usage" }
+}, MAX_FINDINGS = 50, MAX_RECEIPT_TEXT = 8192, SCAN = 16 * 1024, openings = {
   "nodrail-receipt": /(?:^|\n)(`{3,}|~{3,})[ \t]*nodrail-receipt[ \t]*\n/g,
   "nodrail-brief": /(?:^|\n)(`{3,}|~{3,})[ \t]*nodrail-brief[ \t]*\n/g
 };
@@ -1013,8 +1038,8 @@ function lastOpening(message, kind, scan) {
     fence: last[1] ?? "```"
   };
 }
-function readReceiptBlock(message, max = 8192) {
-  return readLastBlock(message, "nodrail-receipt", max, 16384);
+function readReceiptBlock(message, max = MAX_RECEIPT_TEXT) {
+  return readLastBlock(message, "nodrail-receipt", max, SCAN);
 }
 function readLastBlock(message, kind, max, scan) {
   let opening = lastOpening(message, kind, scan);
@@ -1032,7 +1057,7 @@ function receiptBlock(message) {
 }
 
 // src/shapes/receipt-header.ts
-var SCAN = 16 * 1024, ENTRY = /^([a-z][a-z0-9_-]*):/, LINE_BREAK = /[\r\n\u2028\u2029]/;
+var SCAN2 = 16 * 1024, ENTRY = /^([a-z][a-z0-9_-]*):/, LINE_BREAK = /[\r\n\u2028\u2029]/;
 function readEntry(line) {
   let content = line.trimStart().replace(BULLET_MARK, ""), head = ENTRY.exec(content);
   if (!head) return null;
@@ -1064,10 +1089,10 @@ function headerNaming(agent) {
     return null;
   };
 }
-function nextTexts(lines) {
-  let next = Array.from({ length: lines.length }, () => ""), found = "";
-  for (let index = lines.length - 1; index >= 0; index -= 1)
-    next[index] = found, lines[index].trim() && (found = lines[index]);
+function nextTexts(lines2) {
+  let next = Array.from({ length: lines2.length }, () => ""), found = "";
+  for (let index = lines2.length - 1; index >= 0; index -= 1)
+    next[index] = found, lines2[index].trim() && (found = lines2[index]);
   return next;
 }
 function consume(line, index, next, scan) {
@@ -1084,31 +1109,31 @@ function consume(line, index, next, scan) {
   } else return !1;
   return scan.last = index, !0;
 }
-function blockAt({ lines, next, match }, head, agent) {
+function blockAt({ lines: lines2, next, match }, head, agent) {
   let scan = { entries: [], open: null, last: head };
-  for (let index = head + 1; index < lines.length && consume(lines[index], index, next[index], scan); index += 1)
+  for (let index = head + 1; index < lines2.length && consume(lines2[index], index, next[index], scan); index += 1)
     ;
-  for (let rest of lines.slice(scan.last + 1)) {
+  for (let rest of lines2.slice(scan.last + 1)) {
     let text = rest.trim();
     if (!(!text || FENCE.test(text)) && match(rest) !== agent)
       return null;
   }
   return scan.entries;
 }
-function readHeaderBlock(message, match, max = 8192) {
-  let from = Math.max(0, message.length - SCAN), lines = message.slice(from).split(`
+function readHeaderBlock(message, match, max = MAX_RECEIPT_TEXT) {
+  let from = Math.max(0, message.length - SCAN2), lines2 = message.slice(from).split(`
 `);
   from > 0 && message[from - 1] !== `
-` && (lines[0] = "");
-  let view = { lines, next: nextTexts(lines), match };
-  for (let head = lines.length - 1; head >= 0; head -= 1) {
-    let agent = match(lines[head]);
+` && (lines2[0] = "");
+  let view = { lines: lines2, next: nextTexts(lines2), match };
+  for (let head = lines2.length - 1; head >= 0; head -= 1) {
+    let agent = match(lines2[head]);
     if (agent === null) continue;
-    let entries = blockAt(view, head, agent);
-    if (!entries?.length) continue;
-    let text = lines.slice(head).join(`
+    let entries2 = blockAt(view, head, agent);
+    if (!entries2?.length) continue;
+    let text = lines2.slice(head).join(`
 `).trimEnd();
-    return text.length > max ? null : { agent, text, entries };
+    return text.length > max ? null : { agent, text, entries: entries2 };
   }
   return null;
 }
@@ -1312,7 +1337,9 @@ var why = {
   gate: " A gate in your rules holds it until the steps it waits for, such as QA or review, have finished with an accepted verdict after the last change. Run those steps, then try again.",
   budget: " A budget in your rules for this run or step is used up.",
   no_rule: " No rule covers this call. If it should run, add a rule that allows it, then try again.",
-  agent_paused: " This agent is paused in Nodrail."
+  agent_paused: " This agent is paused in Nodrail.",
+  guard: " A loop guard in your rules denies this call: the same call, with the same input, ran or failed too many times in a row. Change the approach or the input, then try again.",
+  run_stopped: " This run is stopped in Nodrail: every call in it is denied until a person resumes it in the console."
 }, fixed = {
   NOT_CONFIGURED: "Nodrail: not configured, so this action is blocked. Pair NODRAIL_URL with NODRAIL_CREDENTIAL, or save the Cloud credential to ~/.nodrail/credential.",
   INSECURE_URL: "Nodrail: its address must use https (plain http only for this machine), so the credential isn't sent and this action is blocked.",
@@ -1385,49 +1412,276 @@ function resolveConnection(env) {
 
 // src/client/setup.ts
 var localReadTools = ["Read", "Glob", "Grep"], localReadMatcher = `^(${localReadTools.join("|")})$`;
+var codexGovernedTools = `^(Bash|apply_patch|mcp__.*)$|^${CODEX_NAMESPACE}(spawn_agent|send_input|send_message|followup_task|resume_agent)$`;
 
 // src/revision.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawn, spawnSync as spawnSync2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
-var TOTAL_MS = 5e3, MAX_OUTPUT = 32 * 1024 * 1024, MAX_UNTRACKED = 2e3;
-function reader(cwd) {
-  let deadline = Date.now() + TOTAL_MS;
-  return (args, input) => {
-    let left = deadline - Date.now();
-    if (left <= 0) return null;
-    let result = spawnSync2("git", args, {
-      cwd,
-      encoding: "buffer",
-      timeout: left,
-      maxBuffer: MAX_OUTPUT,
-      // A Buffer: Node encodes string input with `encoding`, and "buffer"
-      // isn't one, so a string here would make every untracked file unknown.
-      ...input === void 0 ? {} : { input: Buffer.from(input, "utf8") }
-    });
-    return result.error || result.status !== 0 ? null : result.stdout;
-  };
+import { lstatSync as lstatSync3, readlinkSync as readlinkSync2 } from "node:fs";
+import { join as join5 } from "node:path";
+
+// src/git-config.ts
+var PROBE = "nodrail.probe", NOTHING = "/dev/null", DIFF_FLAGS = [
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "--ignore-submodules=none"
+];
+function gitEnvironment(env = process.env, emptied = []) {
+  let kept = Object.entries(env).filter(
+    (entry) => entry[1] !== void 0 && !entry[0].toUpperCase().startsWith("GIT_")
+  ), hardened = {
+    ...Object.fromEntries(kept),
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_OPTIONAL_LOCKS: "0"
+  }, set = [
+    [PROBE, "1"],
+    ...emptied.flatMap(
+      (name) => ["clean", "smudge", "process", "required"].map((key) => [
+        `filter.${name}.${key}`,
+        key === "required" ? "false" : ""
+      ])
+    )
+  ];
+  return set.forEach(([key, value], index) => {
+    hardened[`GIT_CONFIG_KEY_${index}`] = key, hardened[`GIT_CONFIG_VALUE_${index}`] = value;
+  }), hardened.GIT_CONFIG_COUNT = String(set.length), hardened;
 }
-function untracked(git2) {
-  let others = git2(["ls-files", "--others", "--exclude-standard", "-z"]);
-  if (!others) return null;
-  let names = others.toString("utf8").split("\0").filter(Boolean);
+var HARDENED_ARGS = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  `core.hooksPath=${NOTHING}`,
+  "-c",
+  "core.untrackedCache=false"
+], UNTRUSTED = /* @__PURE__ */ new Set(["local", "worktree"]), PROBLEMS = {
+  repository: "this folder isn't in a git work tree with a commit git trusts (check safe.directory)",
+  config: "git couldn't list its config here; Nodrail needs git 2.31 or later",
+  include: "the repository's own git config includes other files; move the include to your global git config",
+  index: "git couldn't read the index",
+  diff: "git couldn't diff the work tree against HEAD, or the changes are over 32 MB; commit some of them",
+  untracked: "there are more than 2000 untracked files, or one with a newline in its name; ignore, commit or rename them",
+  hashing: "git couldn't read the untracked or hidden files",
+  time: "git took more than its time to read the work tree"
+}, GIT_LFS_FILTERS = [
+  {
+    clean: "git-lfs clean -- %f",
+    smudge: "git-lfs smudge -- %f",
+    process: "git-lfs filter-process",
+    required: "true"
+  },
+  {
+    clean: "git-lfs clean -- %f",
+    smudge: "git-lfs smudge --skip -- %f",
+    process: "git-lfs filter-process --skip",
+    required: "true"
+  }
+], filterProblem = (name) => `tracked files use the git filter driver "${name}", and Nodrail trusts only the standard Git LFS filter as \`git lfs install\` writes it; remove the driver or restore Git LFS's`;
+function repositoryConfig(listed) {
+  let items = listed.toString().split("\0"), defined = /* @__PURE__ */ new Map(), problem = null, probed = !1;
+  for (let at = 0; at + 1 < items.length; at += 2) {
+    let item = items[at + 1], newline = item.indexOf(`
+`), key = newline < 0 ? item : item.slice(0, newline), value = newline < 0 ? "" : item.slice(newline + 1);
+    UNTRUSTED.has(items[at]) && /^include(?:if\..*)?\.path$/i.test(key) && (problem ??= PROBLEMS.include), probed ||= items[at] === "command" && key === PROBE;
+    let filter = /^filter\.(.+)\.([^.]+)$/i.exec(key);
+    if (!filter) continue;
+    let keys = defined.get(filter[1]) ?? /* @__PURE__ */ new Map();
+    defined.set(filter[1], keys.set(filter[2].toLowerCase(), value));
+  }
+  let filters = [], drivers = [];
+  for (let [name, keys] of defined)
+    (keys.size === 4 && GIT_LFS_FILTERS.some(
+      (lfs) => Object.entries(lfs).every(([key, value]) => keys.get(key) === value)
+    ) ? drivers : filters).push(name);
+  return { filters, drivers, problem: probed ? problem : PROBLEMS.config };
+}
+
+// src/revision.ts
+var TOTAL_MS = 5e3, MAX_OUTPUT = 32 * 1024 * 1024, MAX_UNTRACKED = 2e3;
+function hiddenEntries(listed) {
+  return /(?:^|\0)(?:[a-z]|S) /.test(listed.toString());
+}
+var unknown = (problem) => ({
+  digest: null,
+  problem,
+  root: null,
+  head: null,
+  filters: [],
+  drivers: [],
+  hidden: { changed: [], removed: [] }
+}), lines = (output) => output.toString("utf8").trim().split(`
+`).filter(Boolean), entries = (output) => output.toString("utf8").split("\0").filter(Boolean);
+function* usedFilter(root, filters) {
+  if (!filters.length) return null;
+  let tracked = yield {
+    cwd: root,
+    args: [...HARDENED_ARGS, "ls-files", "-z"],
+    filters
+  };
+  if (!tracked) return;
+  if (!tracked.length) return null;
+  let attributes = yield {
+    cwd: root,
+    args: [...HARDENED_ARGS, "check-attr", "--stdin", "-z", "filter"],
+    filters,
+    input: tracked.toString("utf8")
+  };
+  if (!attributes) return;
+  let answer = entries(attributes);
+  for (let at = 2; at < answer.length; at += 3)
+    if (filters.includes(answer[at])) return answer[at];
+  return null;
+}
+function* hiddenPart(root, ask) {
+  let hidden = { changed: [], removed: [] }, flags = yield ask(["ls-files", "-v", "-z"]);
+  if (!flags) return null;
+  if (!hiddenEntries(flags)) return { part: "", hidden };
+  let staged = yield ask(["ls-files", "-s", "-v", "-z"]);
+  if (!staged) return null;
+  let { marks, files } = flagged(root, staged, hidden);
+  if (files.some(({ path }) => path.includes(`
+`))) return null;
+  if (files.length) {
+    let hashed = yield ask(
+      ["hash-object", "--stdin-paths"],
+      `${files.map(({ path }) => path).join(`
+`)}
+`
+    );
+    if (!hashed) return null;
+    let oids = lines(hashed);
+    files.forEach(({ path, oid }, index) => {
+      oids[index] !== oid && (hidden.changed.push(path), marks.push(`${path}\0${oids[index]}`));
+    });
+  }
+  return { part: marks.length ? `hidden\0${marks.join("\0")}` : "", hidden };
+}
+function flagged(root, staged, hidden) {
+  let marks = [], files = [];
+  for (let entry of entries(staged)) {
+    let [tag = "", mode = "", oid = ""] = entry.split(" ", 3), path = entry.slice(entry.indexOf("	") + 1);
+    if (!/^(?:[a-z]|S)$/.test(tag)) continue;
+    let stat;
+    try {
+      stat = lstatSync3(join5(root, path));
+    } catch {
+      tag !== "s" && tag !== "S" && (hidden.removed.push(path), marks.push(`${path}\0removed`));
+      continue;
+    }
+    stat.isFile() && mode !== "120000" ? files.push({ path, oid }) : (hidden.changed.push(path), marks.push(
+      `${path}\0${stat.isSymbolicLink() ? `link ${readlinkSync2(join5(root, path))}` : "other"}`
+    ));
+  }
+  return { marks, files };
+}
+function* untracked(ask) {
+  let others = yield ask([
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z"
+  ]);
+  if (!others) return PROBLEMS.index;
+  let names = entries(others);
   if (names.length > MAX_UNTRACKED || names.some((name) => name.includes(`
 `)))
-    return null;
+    return PROBLEMS.untracked;
   if (!names.length) return [others];
-  let contents = git2(
+  let contents = yield ask(
     ["hash-object", "--stdin-paths", "--no-filters"],
     `${names.join(`
 `)}
 `
   );
-  return contents ? [others, contents] : null;
+  return contents ? [others, contents] : PROBLEMS.hashing;
 }
+function* reading(cwd) {
+  let text = (yield {
+    cwd,
+    args: [
+      ...HARDENED_ARGS,
+      "rev-parse",
+      "--show-toplevel",
+      "--verify",
+      "-q",
+      "HEAD"
+    ]
+  })?.toString("utf8").replace(/\r?\n$/, "") ?? "", cut = text.lastIndexOf(`
+`), root = text.slice(0, Math.max(cut, 0)), head = text.slice(cut + 1);
+  if (cut < 0 || !root) return unknown(PROBLEMS.repository);
+  let config = yield {
+    cwd: root,
+    args: ["config", "--list", "-z", "--show-scope"]
+  };
+  if (!config) return unknown(PROBLEMS.config);
+  let { filters, drivers, problem } = repositoryConfig(config);
+  if (problem) return unknown(problem);
+  let ask = (args, input) => ({
+    cwd: root,
+    args: [...HARDENED_ARGS, ...args],
+    input,
+    filters
+  }), used = yield* usedFilter(root, filters);
+  if (used === void 0) return unknown(PROBLEMS.index);
+  if (used) return unknown(filterProblem(used));
+  let hidden = yield* hiddenPart(root, ask);
+  if (!hidden) return unknown(PROBLEMS.hashing);
+  let diff = yield ask(["diff", "HEAD", "--binary", ...DIFF_FLAGS]);
+  if (!diff) return unknown(PROBLEMS.diff);
+  let others = yield* untracked(ask);
+  if (typeof others == "string") return unknown(others);
+  let parts = [Buffer.from(`${head}
+`), diff, ...others];
+  return hidden.part && parts.push(Buffer.from(hidden.part, "utf8")), {
+    digest: digestOf(parts),
+    problem: null,
+    root,
+    head,
+    filters,
+    drivers,
+    hidden: hidden.hidden
+  };
+}
+function readWorkRevision(cwd, options = {}) {
+  let deadline = Date.now() + (options.budgetMs ?? TOTAL_MS), steps = reading(cwd), next = steps.next();
+  for (; !next.done; ) {
+    let { cwd: at, args, input, filters } = next.value, left = deadline - Date.now();
+    if (left <= 0) return unknown(PROBLEMS.time);
+    let result = spawnSync2("git", args, {
+      cwd: at,
+      env: gitEnvironment(process.env, filters),
+      encoding: "buffer",
+      timeout: left,
+      maxBuffer: MAX_OUTPUT,
+      windowsHide: !0,
+      // A Buffer: Node encodes string input with `encoding`, and "buffer"
+      // isn't one, so a string here would make every untracked file unknown.
+      ...input === void 0 ? {} : { input: Buffer.from(input, "utf8") }
+    }), output = result.error || result.status !== 0 ? null : result.stdout;
+    if (output === null && Date.now() >= deadline)
+      return unknown(PROBLEMS.time);
+    next = steps.next(output);
+  }
+  return next.value;
+}
+var COPY_COMMANDS = {
+  tree: ["ls-tree", "-r", "-z", "--full-tree", "HEAD"],
+  changes: [
+    "diff",
+    "HEAD",
+    "--name-status",
+    "-z",
+    "--no-renames",
+    ...DIFF_FLAGS
+  ],
+  untracked: ["ls-files", "--others", "--exclude-standard", "-z"],
+  filters: ["check-attr", "--stdin", "-z", "filter"],
+  rawHashes: ["hash-object", "--no-filters", "--stdin-paths"],
+  objects: ["cat-file", "--batch"]
+};
 function workRevision(cwd) {
-  let root = reader(cwd)(["rev-parse", "--show-toplevel"])?.toString("utf8").replace(/\n$/, "");
-  if (!root) return null;
-  let git2 = reader(root), head = git2(["rev-parse", "--verify", "HEAD"]), diff = head && git2(["diff", "HEAD", "--binary", "--no-ext-diff", "--no-color"]), others = diff && untracked(git2);
-  return !head || !diff || !others ? null : digestOf([head, diff, ...others]);
+  return readWorkRevision(cwd).digest;
 }
 function digestOf(parts) {
   let hash2 = createHash4("sha256");
@@ -1438,10 +1692,10 @@ function digestOf(parts) {
 
 // src/client/subject.ts
 var REVISION = /^sha256:[0-9a-f]{64}$/;
-function readSubject(reader2) {
-  if (!reader2) return null;
+function readSubject(reader) {
+  if (!reader) return null;
   try {
-    let read = reader2();
+    let read = reader();
     return typeof read == "string" && REVISION.test(read) ? read : null;
   } catch {
     return null;
@@ -1462,18 +1716,86 @@ function checkMeasured(measured) {
 }
 
 // src/client/hook-contracts.ts
-import { existsSync, readFileSync as readFileSync4 } from "node:fs";
-import { dirname as dirname2, join as join5, resolve as resolve3 } from "node:path";
+import {
+  existsSync,
+  mkdirSync as mkdirSync3,
+  readFileSync as readFileSync4,
+  rmSync as rmSync2,
+  writeFileSync as writeFileSync3
+} from "node:fs";
+import { dirname as dirname2, join as join6, resolve as resolve3 } from "node:path";
+
+// src/client/fixed-receipt.ts
+var WORD = /^[a-z0-9][a-z0-9_-]{0,31}$/, SPECIAL = /^[\s&*!|>%@`{[\]"',#?:-]|: | #|\\|^(?:true|false|null|~)$/i, NUMBERISH = /^[-+.]?\d|^\.(?:inf|nan)$/i, AMOUNT = /^\d+(?:\.\d+)?$/;
+function scalar(text) {
+  let value = text.trim(), quoted = /^(["'])([^"'\\]*)\1$/.exec(value);
+  return quoted ? { text: quoted[2], quoted: !0 } : SPECIAL.test(value) ? null : { text: value, quoted: !1 };
+}
+var word = (text) => {
+  let found = text.trim().toLowerCase().replace(/\s+/g, "_");
+  return WORD.test(found) ? found : null;
+};
+function finding(text) {
+  let item = scalar(text);
+  if (item)
+    return !item.quoted && NUMBERISH.test(item.text) ? null : word(item.text);
+}
+function findingsOf(inline, items) {
+  let listed = /^\[([^[\]{}]*)\]$/.exec(inline.trim());
+  if (inline.trim() && !listed) return null;
+  let inside = listed?.[1] ?? "", raw = listed ? inside.trim() ? inside.split(",") : [] : items;
+  if (raw.length > MAX_FINDINGS) return null;
+  let kept = [];
+  for (let item of raw) {
+    if (!item.trim()) return null;
+    let found = finding(item);
+    if (found === void 0) return null;
+    found && kept.push(found);
+  }
+  return kept;
+}
+function readKey(read, key, value, items) {
+  let holds = Object.hasOwn(DEFAULT_RECEIPT, key) ? DEFAULT_RECEIPT[key].holds : null;
+  if (holds === "words") {
+    let found = findingsOf(value, items);
+    return found ? (read.findings = found, !0) : !1;
+  }
+  if (items.length) return !1;
+  if (holds === "amount")
+    return AMOUNT.test(value.trim()) ? (read.usage[key] = Number(value.trim()), !0) : !1;
+  let plain = scalar(value);
+  return !plain || !value.trim() && holds === "word" ? !1 : (holds === "word" && (read.verdict = !plain.quoted && NUMBERISH.test(plain.text) ? null : word(plain.text)), !0);
+}
+function readFixedReceipt(message) {
+  let body = readReceiptBlock(message)?.body, read = { verdict: null, findings: [], usage: {} };
+  if (body === void 0) return read;
+  let lines2 = body.split(`
+`), seen = /* @__PURE__ */ new Set();
+  for (let index = 0; index < lines2.length; index += 1) {
+    let line = lines2[index];
+    if (!line.trim()) continue;
+    let pair = /^([a-z][a-z0-9_]*):(?: (.*)|)$/.exec(line);
+    if (!pair || seen.has(pair[1])) return null;
+    seen.add(pair[1]);
+    let items = [];
+    for (; /^\s+-\s/.test(lines2[index + 1] ?? ""); )
+      items.push(lines2[index + 1].replace(/^\s+-\s+/, "")), index += 1;
+    if (!readKey(read, pair[1], pair[2] ?? "", items)) return null;
+  }
+  return read;
+}
+
+// src/client/hook-contracts.ts
 var CONTRACTS_FILE = ".nodrail/contracts.json", MAX_BYTES = 1024 * 1024, MAX_DEPTH2 = 32, loadChecker = () => import(import.meta.url.endsWith(".ts") ? "./contract-fields.ts" : "./nodrail-hook-contracts.mjs"), findContractsFile = (cwd, env) => findProjectFile(cwd, env, CONTRACTS_FILE);
 function findProjectFile(cwd, env, name) {
   let project = env.CLAUDE_PROJECT_DIR?.trim();
   if (project) {
-    let file = join5(resolve3(project), name);
+    let file = join6(resolve3(project), name);
     return existsSync(file) ? file : null;
   }
   let folder = resolve3(cwd);
   for (let depth = 0; depth < MAX_DEPTH2; depth += 1) {
-    let file = join5(folder, name);
+    let file = join6(folder, name);
     if (existsSync(file)) return file;
     let parent = dirname2(folder);
     if (parent === folder) return null;
@@ -1492,10 +1814,11 @@ function readContracts(file) {
     return error.message;
   }
   if (!isRecord(raw) || raw.version !== 1) return "it isn't version 1";
-  let { briefs, inputs: inputs2 } = raw;
-  return briefs !== void 0 && !isRecord(briefs) || inputs2 !== void 0 && !isRecord(inputs2) ? "its briefs or inputs aren't objects" : {
+  let { briefs, inputs: inputs2, receipts } = raw;
+  return briefs !== void 0 && !isRecord(briefs) || inputs2 !== void 0 && !isRecord(inputs2) || receipts !== void 0 && !isRecord(receipts) ? "its briefs, inputs or receipts aren't objects" : {
     ...briefs ? { briefs } : {},
-    ...inputs2 ? { inputs: inputs2 } : {}
+    ...inputs2 ? { inputs: inputs2 } : {},
+    ...receipts ? { receipts } : {}
   };
 }
 function covers(contracts, action) {
@@ -1526,6 +1849,113 @@ async function hookContractFields(action, input, where, load = loadChecker) {
   }
   return checker.withContractFields(action, input, contracts);
 }
+var UNREAD = { verdict: null, findings: [], usage: {} }, cacheFile = (where, key, name) => join6(
+  nodrailDirectory(where.cwd, where.env),
+  "receipt-contracts",
+  key,
+  `${name}.json`
+);
+function cached(where, key, name) {
+  try {
+    return JSON.parse(readFileSync4(cacheFile(where, key, name), "utf8"));
+  } catch {
+    return;
+  }
+}
+function keep(where, key, name, contract) {
+  try {
+    let file = cacheFile(where, key, name);
+    if (!contract) return rmSync2(file, { force: !0 });
+    mkdirSync3(dirname2(file), { recursive: !0 }), writeFileSync3(file, JSON.stringify(contract));
+  } catch {
+  }
+}
+async function contractOf(where, name, contracts, sources) {
+  let key = sources.cache ?? "default";
+  if (!sources.fresh) {
+    if (Object.hasOwn(contracts?.receipts ?? {}, name))
+      return { raw: contracts.receipts[name], note: null, source: "file" };
+    let copy = cached(where, key, name);
+    if (copy !== void 0 || !sources.current)
+      return { raw: copy, note: null, source: copy ? "copy" : null };
+  }
+  if (!sources.current) return { raw: void 0, note: null, source: null };
+  try {
+    let { contract } = await sources.current();
+    return keep(where, key, name, contract), { raw: contract, note: null, source: "cloud" };
+  } catch {
+    return {
+      raw: void 0,
+      note: `Nodrail: can't get ${name}'s receipt contract. Run nodrail apply.`,
+      source: null
+    };
+  }
+}
+function withoutChecker(message, name, raw, note) {
+  let fixed2 = raw ? null : readFixedReceipt(message);
+  return fixed2 ? { receipt: fixed2, note } : { receipt: UNREAD, note: `Nodrail: can't read ${name}'s receipt.` };
+}
+async function hookReceipt(message, agent, where, sources = {}) {
+  let file = findContractsFile(where.cwd, where.env), read = file && readContracts(file), contracts = typeof read == "object" ? read : null, name = agentName(agent), { raw, note, source } = await contractOf(
+    where,
+    name,
+    contracts,
+    sources
+  );
+  if (!raw && receiptText(message, agent) === null)
+    return { receipt: null, note };
+  let chunk = await (sources.load ?? loadChecker)().catch(() => null);
+  if (!chunk) return withoutChecker(message, name, raw, note);
+  let contract = raw ? chunk.contractFrom(raw) ?? void 0 : void 0;
+  return raw && !contract && sources.current && !sources.fresh ? hookReceipt(message, agent, where, { ...sources, fresh: !0 }) : { receipt: chunk.receiptFor(message, contract, agent), note, source };
+}
+
+// src/client/receipt-answers.ts
+function staleNote(answer, agent) {
+  return answer?.receipt?.stale === !0 ? `Nodrail: ${agent}'s receipt contract is out of date. Run nodrail apply.` : null;
+}
+function refusedReceipt(answer) {
+  if (typeof answer != "object" || answer === null) return null;
+  let { receipt } = answer;
+  if (typeof receipt != "object" || receipt === null) return null;
+  let { state, reason, stale: stale2 } = receipt;
+  return stale2 === !0 || state !== "invalid" && state !== "missing" ? null : typeof reason == "string" && reason ? reason.slice(0, 500) : state;
+}
+function withNote(result, note) {
+  if (!note) return result;
+  let output = {};
+  try {
+    output = result.stdout.trim() ? JSON.parse(result.stdout) : {};
+  } catch {
+    return result;
+  }
+  return {
+    ...result,
+    stdout: `${JSON.stringify({ ...output, systemMessage: note })}
+`
+  };
+}
+
+// src/client/receipt-step.ts
+var stale = (answer) => answer?.receipt?.stale === !0;
+async function finishStep(client, body, message, where) {
+  let { agent } = body.step, sources = {
+    current: () => client.receiptContract(agent),
+    cache: where.cache
+  }, send = async (receipt) => {
+    try {
+      return await client.step({ ...body, ...receipt ? { receipt } : {} });
+    } catch {
+      return null;
+    }
+  }, read = await hookReceipt(message, agent, where, sources), answer = await send(read.receipt);
+  if (!stale(answer)) return { answer, note: read.note };
+  let fromFile = read.source === "file";
+  return read = await hookReceipt(message, agent, where, { ...sources, fresh: !0 }), read.note || (answer = await send(read.receipt)), {
+    answer,
+    note: read.note ?? (fromFile ? `Nodrail: .nodrail/contracts.json is out of date for ${agent}. Run nodrail apply.` : staleNote(answer, agent))
+  };
+}
 
 // src/client/errors.ts
 var Blocked = class extends Error {
@@ -1540,7 +1970,7 @@ var Blocked = class extends Error {
   reference;
   reason;
   status;
-}, transient = (error) => error instanceof Blocked && (error.code === "UNAVAILABLE" || error.code === "RATE_LIMITED" || error.status !== null && error.status >= 500), alreadyIn = (error) => error instanceof Blocked && (error.status === 409 || error.code === "IDEMPOTENCY_CONFLICT"), refusedNewFields = (error) => error instanceof Blocked && error.code === "INVALID_INPUT", REPORT_RETRY_MS = [200, 800], defaultSleep = (ms) => new Promise((resolve5) => setTimeout(resolve5, ms));
+}, transient = (error) => error instanceof Blocked && (error.code === "UNAVAILABLE" || error.code === "RATE_LIMITED" || error.status !== null && error.status >= 500), alreadyIn = (error) => error instanceof Blocked && (error.status === 409 || error.code === "IDEMPOTENCY_CONFLICT"), REPORT_RETRY_MS = [200, 800], defaultSleep = (ms) => new Promise((resolve5) => setTimeout(resolve5, ms));
 
 // src/client/authorize.ts
 function assertSameCall(status, descriptor) {
@@ -1603,7 +2033,7 @@ function isSafeUrl(url) {
   let host = parsed.hostname.replace(/^\[|\]$/g, "");
   return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
 }
-var NodrailClient = class {
+var subjectOf = (subject) => subject === void 0 ? {} : { subject: subject ?? null }, NodrailClient = class {
   constructor(options) {
     this.options = options;
     this.base = `${options.url.replace(/\/$/, "")}/api/v1/runtime`, this.timeoutMs = options.timeoutMs ?? 1e4, this.send = options.fetch ?? fetch, this.secure = isSafeUrl(options.url);
@@ -1651,6 +2081,14 @@ var NodrailClient = class {
     });
   }
   /**
+   * The receipt contract the live policy reads `agent`'s receipts with:
+   * `{ contract }`, null when it has none. The Cloud hook checks a receipt
+   * with it when the project has no current copy.
+   */
+  receiptContract(agent) {
+    return this.request(`/receipt-contract?agent=${encodeURIComponent(agent)}`);
+  }
+  /**
    * The live policy of this credential's environment (`policy:read`): its
    * revision, the project and lock it came from, and the file it was
    * published from with its SHA-256, null when it was made on screen. A
@@ -1676,26 +2114,18 @@ var NodrailClient = class {
    * gate on the revision checks evidence against.
    */
   async submit(descriptor, idempotencyKey, run, context) {
-    let { subject, agent } = typeof context == "object" && context !== null ? context : { subject: context, agent: void 0 }, send = (withSubject2) => this.request("/actions", {
-      body: {
-        ...descriptor,
-        ...agent ? { agent } : {},
-        ...run ? { run: withSubject2 ? { ...run, subject: subject ?? null } : run } : {},
-        adapter_version: this.options.adapterVersion
-      },
-      headers: { "idempotency-key": idempotencyKey }
-    }), withSubject = run !== void 0 && subject !== void 0;
-    return asStatus(await this.compatible(send, withSubject));
-  }
-  /** Sends with the Wave 3 fields, and once without them to a server that refuses them. */
-  async compatible(send, withNew) {
-    if (!withNew) return send(!1);
-    try {
-      return await send(!0);
-    } catch (error) {
-      if (!refusedNewFields(error)) throw error;
-      return send(!1);
-    }
+    let { subject, agent } = typeof context == "object" && context !== null ? context : { subject: context, agent: void 0 };
+    return asStatus(
+      await this.request("/actions", {
+        body: {
+          ...descriptor,
+          ...agent ? { agent } : {},
+          ...run ? { run: { ...run, ...subjectOf(subject) } } : {},
+          adapter_version: this.options.adapterVersion
+        },
+        headers: { "idempotency-key": idempotencyKey }
+      })
+    );
   }
   /**
    * Calls the hook decided on this host (`decisions:write`), for Nodrail to
@@ -1728,16 +2158,13 @@ var NodrailClient = class {
    * again because the work may have changed since the call was submitted.
    */
   async permit(action, subject) {
-    let nonce = randomBytes(24).toString("hex"), startedAt = Date.now(), body = await this.compatible(
-      (withSubject) => this.request(`/actions/${action.action_id}/permit`, {
-        body: {
-          action_digest: action.action_digest,
-          nonce,
-          ...withSubject ? { subject: subject ?? null } : {}
-        }
-      }),
-      subject !== void 0
-    );
+    let nonce = randomBytes(24).toString("hex"), startedAt = Date.now(), body = await this.request(`/actions/${action.action_id}/permit`, {
+      body: {
+        action_digest: action.action_digest,
+        nonce,
+        ...subjectOf(subject)
+      }
+    });
     if (!isRecord2(body) || body.code !== "ALLOW")
       throw new Blocked(
         isRecord2(body) && typeof body.code == "string" ? body.code : "INVALID_RESPONSE",
@@ -1764,19 +2191,17 @@ var NodrailClient = class {
       throw new TypeError(
         "Nodrail: measured takes result. paths with whole, non-negative amounts, each path once."
       );
-    let send = (withMeasured) => this.request(`/actions/${actionId}/reports`, {
-      body: {
-        report_key: report.key,
-        outcome: report.outcome,
-        ...report.agent ? { agent: report.agent } : {},
-        ...report.permitId ? { permit_id: report.permitId } : {},
-        ...report.details ? { details: report.details } : {},
-        ...withMeasured && measured ? { measured } : {}
-      }
-    }), sleep = options.sleep ?? defaultSleep;
+    let body = {
+      report_key: report.key,
+      outcome: report.outcome,
+      ...report.agent ? { agent: report.agent } : {},
+      ...report.permitId ? { permit_id: report.permitId } : {},
+      ...report.details ? { details: report.details } : {},
+      ...measured?.length ? { measured } : {}
+    }, sleep = options.sleep ?? defaultSleep;
     for (let attempt = 0; ; attempt += 1)
       try {
-        return await this.compatible(send, !!measured?.length);
+        return await this.request(`/actions/${actionId}/reports`, { body });
       } catch (error) {
         if (alreadyIn(error)) return { recorded: !0 };
         let pause = REPORT_RETRY_MS[attempt];
@@ -1858,7 +2283,12 @@ async function beforeTool(event, env, deps) {
     return deny(
       "Nodrail: this call could not be identified, so it is blocked."
     );
-  let descriptor = describeToolCall(name, input, nonEmptyText(event.cwd));
+  let descriptor = describeToolCall(
+    name,
+    input,
+    nonEmptyText(event.cwd),
+    deps.agent
+  );
   if (!descriptor)
     return deny("Nodrail: this call could not be described, so it is blocked.");
   let run;
@@ -1927,27 +2357,32 @@ async function onStep(event, env, deps) {
     agent: callerCandidate(event),
     event: "started"
   };
-  if (event.hook_event_name === "SubagentStop") {
-    body.event = "finished";
-    let block = receiptOf(nonEmptyText(event.last_assistant_message), step.agent);
-    block && (body.receipt = { text: block });
+  if (event.hook_event_name !== "SubagentStop") {
+    try {
+      await client.step(body);
+    } catch {
+    }
+    return allowQuietly;
   }
-  try {
-    await client.step(body);
-  } catch {
-  }
-  return allowQuietly;
+  let { note } = await finishStep(
+    client,
+    { ...body, event: "finished" },
+    nonEmptyText(event.last_assistant_message) ?? "",
+    whereOf(event, env)
+  );
+  return withNote(allowQuietly, note);
 }
-var receiptOf = (message, agent) => receiptText(message ?? "", agent);
-function refusedReceipt(answer) {
-  if (typeof answer != "object" || answer === null) return null;
-  let { receipt } = answer;
-  if (typeof receipt != "object" || receipt === null) return null;
-  let { state, reason } = receipt;
-  return state !== "invalid" && state !== "missing" ? null : typeof reason == "string" && reason ? reason.slice(0, 500) : state;
-}
+var whereOf = (event, env) => {
+  let { url, credential } = resolveConnection(env);
+  return {
+    cwd: nonEmptyText(event.cwd) ?? process.cwd(),
+    env,
+    cache: createHash5("sha256").update(`${url}
+${credential ?? ""}`).digest("hex").slice(0, 16)
+  };
+};
 async function onHandback(event, env, deps) {
-  let started = Date.now(), client = clientFrom(env, deps), run;
+  let started = Date.now(), client = clientFrom(env, deps), note = null, run;
   try {
     run = runOf(event, env);
   } catch {
@@ -1955,28 +2390,28 @@ async function onHandback(event, env, deps) {
   }
   let step = run?.step;
   if (client && run && step) {
-    let input = event.tool_input, message = typeof input?.message == "string" ? input.message : "", block = receiptOf(message, step.agent), body = {
-      run: { key: run.key },
-      step,
-      agent: callerCandidate(event),
-      event: "finished",
-      ...block ? { receipt: { text: block } } : {}
-    }, answer = null;
-    try {
-      answer = await client.step(body);
-    } catch {
-    }
-    let refused2 = refusedReceipt(answer);
+    let input = event.tool_input, message = typeof input?.message == "string" ? input.message : "", finished = await finishStep(
+      client,
+      {
+        run: { key: run.key },
+        step,
+        agent: callerCandidate(event),
+        event: "finished"
+      },
+      message,
+      whereOf(event, env)
+    ), { answer } = finished, refused2 = refusedReceipt(answer);
     if (refused2)
       return deny(
         `Nodrail: your receipt can't be accepted: ${refused2}. Hand back again with the same report, ending with a receipt that follows your contract.`
       );
+    note = finished.note;
   }
-  let deadlineMs = (deps.deadlineMs ?? HOOK_DEADLINE_MS) - (Date.now() - started);
-  return beforeTool(event, env, {
+  let deadlineMs = (deps.deadlineMs ?? HOOK_DEADLINE_MS) - (Date.now() - started), decided = await beforeTool(event, env, {
     ...deps,
     deadlineMs: Math.max(0, deadlineMs)
   });
+  return withNote(decided, note);
 }
 var notice = (message) => ({
   stdout: `${JSON.stringify({ systemMessage: message })}
