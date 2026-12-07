@@ -4,9 +4,9 @@ The [marketplace](https://github.com/Nodrail/agent-plugins) is generated from
 [Nodrail/nodrail](https://github.com/Nodrail/nodrail). Open issues and pull
 requests in [the Nodrail monorepo](https://github.com/Nodrail/nodrail/issues).
 
-Connect Claude Code and Codex to Nodrail, the open control plane for AI coding agents. With the plugin installed, every supported tool call is checked against your team's policy in your Nodrail server, self-hosted or Nodrail Cloud, before it runs, and shows up in the team's activity. Each call is allowed or denied at once, with the reason; nothing waits for a person. Your team keeps the agent runtime and provider credentials.
+Connect Claude Code and Codex to Nodrail, the open control plane for AI coding agents. With the plugin installed, every supported tool call is decided by your team's rules, gates and budgets on your Nodrail server, self-hosted or Nodrail Cloud, before it runs, and each run shows up in the team's activity with its steps and receipts. Each call is allowed or denied at once, with the reason; nothing waits for a person. Your team keeps the agent runtime and provider credentials.
 
-These plugins use a Nodrail workspace credential and send each call to the control plane through its host API. To set up hosts from a repository instead, with the policy decided on the machine, declare them in `nodrail.yaml` and run `nodrail plan` and `nodrail apply` ([`@nodrail/cli`](https://www.npmjs.com/package/@nodrail/cli)). The project workflow supports Claude Code, Codex and GitHub Copilot CLI. For an existing plugin setup, follow the [upgrade to a repository connection](https://nodrail.com/docs/cli#upgrade-to-connect).
+These plugins use a Nodrail workspace credential and send each call to the control plane through its host API. The plugins read the fixed `nodrail-receipt` block; declared receipt and brief shapes, keys and run limits come with a repository setup. To set up hosts from a repository instead, with agents, skills, connections, data and rules declared in `nodrail.yaml` and the policy decided on the machine, run `nodrail plan` and `nodrail apply` ([`@nodrail/cli`](https://www.npmjs.com/package/@nodrail/cli)); see its [recipes](https://github.com/Nodrail/nodrail/blob/main/packages/cli/docs/recipes.md) for common needs. The project workflow supports Claude Code, Codex and GitHub Copilot CLI (preview). For an existing plugin setup, follow the [upgrade to a repository connection](https://nodrail.com/docs/cli#upgrade-to-connect).
 
 [![Check plugins](https://github.com/Nodrail/agent-plugins/actions/workflows/ci.yml/badge.svg)](https://github.com/Nodrail/agent-plugins/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Nodrail/agent-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/Nodrail/agent-plugins)
@@ -115,6 +115,15 @@ A call no rule covers is denied, and so is one an unmet gate or a used-up
 budget holds back. The agent is told why, so it can meet what is missing (run
 the review step a gate waits for, say) and try again. Nothing waits for a
 person.
+
+Nodrail judges the plugins' calls with the run's history, so a loop guard in
+your rules denies the same call repeated with the same parameters, or one that
+keeps failing, and a guard with `then: stop_run` stops the run. A run a person
+stopped in the console denies every call in it until they resume it. Run
+limits, path locks and telemetry budgets, which count work across machines,
+are built for the project hook `nodrail apply` installs on a connected
+project; see
+[Rules](https://github.com/Nodrail/nodrail/blob/main/packages/sdk/docs/rules.md#run-limits-and-path-locks).
 
 ## Turning it off
 
