@@ -260,7 +260,8 @@ function splitWords(line, breaks = " 	") {
     quote ? char === quote ? quote = null : word2 += char : char === '"' || char === "'" ? (quote = char, started = !0) : breaks.includes(char) ? (started && words.push(word2), word2 = "", started = !1) : (word2 += char, started = !0);
   return quote ? null : (started && words.push(word2), words);
 }
-var render = (words) => words.map((word2) => /^[^\s"']+$/.test(word2) ? word2 : JSON.stringify(word2)).join(" "), MAX_CHAIN_PARTS = 20;
+var render = (words) => words.map((word2) => /^[^\s"']+$/.test(word2) ? word2 : JSON.stringify(word2)).join(" ");
+var MAX_CHAIN_PARTS = 20;
 function separatorLength(text, index) {
   let char = text[index] ?? "", doubled = text[index + 1] === char;
   return char === "&" && !doubled || doubled && (char === ";" || char === `
@@ -708,6 +709,19 @@ function containsHome(path) {
   return isWithin(home, path);
 }
 
+// src/hook-answer.ts
+var allowQuietly = { stdout: "", stderr: "", exitCode: 0 }, answer = (permissionDecision, reason) => ({
+  stdout: JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision,
+      permissionDecisionReason: reason
+    }
+  }),
+  stderr: "",
+  exitCode: 0
+}), deny = (reason) => answer("deny", reason);
+
 // src/control-plane-origin.ts
 var loopback = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 function canonicalOrigin(value) {
@@ -992,23 +1006,9 @@ function describeToolCall(name, input, cwd = null, host) {
   let describe = describers.get(name) ?? codexDescriber(name, host), described = describe ? describe(input, cwd, name) : otherToolCall(name, input);
   return described && described.resource.id.length <= MAX_RESOURCE ? described : null;
 }
-var allowQuietly = { stdout: "", stderr: "", exitCode: 0 };
-function deny(reason) {
-  return {
-    stdout: JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: reason
-      }
-    }),
-    stderr: "",
-    exitCode: 0
-  };
-}
 
 // package.json
-var version = "0.14.0";
+var version = "0.16.1";
 
 // src/client/version.ts
 var PACKAGE_VERSION = version;
@@ -1257,7 +1257,8 @@ var settingsFile = ".claude/settings.json", inputs = [
   ".nodrail/protected.txt",
   ".nodrail/connections.json",
   ".nodrail/telemetry.json",
-  ".nodrail/evidence.json"
+  ".nodrail/evidence.json",
+  ".nodrail/revisions.json"
 ], hash = (value) => createHash3("sha256").update(value).digest("hex");
 function snapshot(root) {
   return inputs.map((file) => {
@@ -1273,6 +1274,9 @@ var folderOf = (home) => join3(home, ".nodrail", "applied-hooks"), recordOf = (h
 function privatePath(path, directory, owner, writable = 63) {
   let stat = lstatSync2(path, { throwIfNoEntry: !1 });
   return stat ? (directory ? stat.isDirectory() : stat.isFile()) && (owner.getuid === void 0 || stat.uid === owner.getuid() && (stat.mode & writable) === 0) : !1;
+}
+function sameFiles(recorded, now) {
+  return !Array.isArray(recorded) || recorded.length > now.length ? !1 : JSON.stringify(recorded) === JSON.stringify(now.slice(0, recorded.length)) && now.slice(recorded.length).every((file) => file === null);
 }
 function writePrivateRecord(file, value) {
   let temporary = `${file}.${randomUUID()}.tmp`;
@@ -1306,7 +1310,7 @@ function appliedHook(home, root, cwd, owner) {
       ([event, group]) => settings.hooks?.[event]?.some(
         (actual) => JSON.stringify(actual) === JSON.stringify(group)
       )
-    ) && JSON.stringify(record.files) === JSON.stringify(snapshot(root)) && typeof record.generation == "string" ? record.generation : null;
+    ) && sameFiles(record.files, snapshot(root)) && typeof record.generation == "string" ? record.generation : null;
   } catch {
     return null;
   }
@@ -1528,9 +1532,9 @@ function* usedFilter(root, filters) {
     input: tracked.toString("utf8")
   };
   if (!attributes) return;
-  let answer = entries(attributes);
-  for (let at = 2; at < answer.length; at += 3)
-    if (filters.includes(answer[at])) return answer[at];
+  let answer2 = entries(attributes);
+  for (let at = 2; at < answer2.length; at += 3)
+    if (filters.includes(answer2[at])) return answer2[at];
   return null;
 }
 function* hiddenPart(root, ask) {
@@ -1911,12 +1915,12 @@ async function hookReceipt(message, agent, where, sources = {}) {
 }
 
 // src/client/receipt-answers.ts
-function staleNote(answer, agent) {
-  return answer?.receipt?.stale === !0 ? `Nodrail: ${agent}'s receipt contract is out of date. Run nodrail apply.` : null;
+function staleNote(answer2, agent) {
+  return answer2?.receipt?.stale === !0 ? `Nodrail: ${agent}'s receipt contract is out of date. Run nodrail apply.` : null;
 }
-function refusedReceipt(answer) {
-  if (typeof answer != "object" || answer === null) return null;
-  let { receipt } = answer;
+function refusedReceipt(answer2) {
+  if (typeof answer2 != "object" || answer2 === null) return null;
+  let { receipt } = answer2;
   if (typeof receipt != "object" || receipt === null) return null;
   let { state, reason, stale: stale2 } = receipt;
   return stale2 === !0 || state !== "invalid" && state !== "missing" ? null : typeof reason == "string" && reason ? reason.slice(0, 500) : state;
@@ -1937,7 +1941,7 @@ function withNote(result, note) {
 }
 
 // src/client/receipt-step.ts
-var stale = (answer) => answer?.receipt?.stale === !0;
+var stale = (answer2) => answer2?.receipt?.stale === !0;
 async function finishStep(client, body, message, where) {
   let { agent } = body.step, sources = {
     current: () => client.receiptContract(agent),
@@ -1948,12 +1952,12 @@ async function finishStep(client, body, message, where) {
     } catch {
       return null;
     }
-  }, read = await hookReceipt(message, agent, where, sources), answer = await send(read.receipt);
-  if (!stale(answer)) return { answer, note: read.note };
+  }, read = await hookReceipt(message, agent, where, sources), answer2 = await send(read.receipt);
+  if (!stale(answer2)) return { answer: answer2, note: read.note };
   let fromFile = read.source === "file";
-  return read = await hookReceipt(message, agent, where, { ...sources, fresh: !0 }), read.note || (answer = await send(read.receipt)), {
-    answer,
-    note: read.note ?? (fromFile ? `Nodrail: .nodrail/contracts.json is out of date for ${agent}. Run nodrail apply.` : staleNote(answer, agent))
+  return read = await hookReceipt(message, agent, where, { ...sources, fresh: !0 }), read.note || (answer2 = await send(read.receipt)), {
+    answer: answer2,
+    note: read.note ?? (fromFile ? `Nodrail: .nodrail/contracts.json is out of date for ${agent}. Run nodrail apply.` : staleNote(answer2, agent))
   };
 }
 
@@ -2400,7 +2404,7 @@ async function onHandback(event, env, deps) {
       },
       message,
       whereOf(event, env)
-    ), { answer } = finished, refused2 = refusedReceipt(answer);
+    ), { answer: answer2 } = finished, refused2 = refusedReceipt(answer2);
     if (refused2)
       return deny(
         `Nodrail: your receipt can't be accepted: ${refused2}. Hand back again with the same report, ending with a receipt that follows your contract.`
